@@ -410,6 +410,12 @@ export const store = {
     return this._venc;
   },
 
+  async salarios() {
+    if (this._sal !== undefined) return this._sal;
+    this._sal = await fetchJSON(`${BASE}salarios.json`).catch(() => null);
+    return this._sal;
+  },
+
   async vacanciaServidores() {
     if (this._vacS !== undefined) return this._vacS;
     this._vacS = await fetchJSON(`${BASE}vacancia-servidores.json`).catch(() => null);

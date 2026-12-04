@@ -1,6 +1,6 @@
 /* Service worker: app shell offline + dados com atualizaÃ§Ã£o em segundo plano. */
 
-const VERSION = 'v43';
+const VERSION = 'v45';
 const SHELL = `usp-shell-${VERSION}`;
 const DATA = `usp-data-${VERSION}`;
 
@@ -24,6 +24,7 @@ const SHELL_ASSETS = [
   'js/views/vacancia.js',
   'js/contador.js',
   'js/views/tecnicos.js',
+  'js/views/salarios.js',
   'js/views/vencimentos.js',
   'js/views/movimento.js',
   'js/views/correlacoes.js',

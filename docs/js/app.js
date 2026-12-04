@@ -10,6 +10,7 @@ import * as Categoria from './views/categoria.js';
 import * as Mudancas from './views/mudancas.js';
 import * as Vacancia from './views/vacancia.js';
 import * as Tecnicos from './views/tecnicos.js';
+import * as Salarios from './views/salarios.js';
 import * as Vencimentos from './views/vencimentos.js';
 import * as Movimento from './views/movimento.js';
 import * as Correlacoes from './views/correlacoes.js';
@@ -160,6 +161,7 @@ const ROUTES = [
   { key: 'mudancas', re: /^\/mudancas$/, label: 'Mudanças', mod: Mudancas },
   { key: 'vacancia', re: /^\/vacancia$/, label: 'Vacância docente', mod: Vacancia },
   { key: 'tecnicos', re: /^\/tecnicos$/, label: 'Servidores', mod: Tecnicos },
+  { key: 'salarios', re: /^\/salarios$/, label: 'Salários', mod: Salarios },
   { key: 'vencimentos', re: /^\/vencimentos$/, label: 'Vencimentos', mod: Vencimentos },
   { key: 'movimento', re: /^\/movimento$/, label: 'Movimento', mod: Movimento },
   { key: 'correlacoes', re: /^\/correlacoes$/, label: 'Correlações', mod: Correlacoes },

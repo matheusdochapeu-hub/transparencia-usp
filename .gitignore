@@ -5,4 +5,7 @@ __pycache__/
 Thumbs.db
 node_modules/
 data/doe/
+data/USP.txt
+data/.ibge_names_cache.json
+desktop.ini
 .scratch/

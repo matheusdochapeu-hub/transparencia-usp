@@ -30,6 +30,7 @@ ranking de mudanças e análise de correlações.
 | **Mudanças** | Ranking de todos os valores por variação (1 mês, 12 meses, 5 anos, série completa) |
 | **Vacância docente** | Cargos de **docente** (professor) autorizados vs. providos (**vago/provido**) por unidade e campus, 2014–2025. A USP não publica o mesmo dado para técnicos administrativos |
 | **Servidores** | Quadro efetivo da carreira técnico-administrativa por carreira (**Básico, Técnico, Superior**), **sexo** (2014–2025) e **raça/cor** (2020–2025), por unidade/campus |
+| **Salários** | Comparação interativa do **Salário Mensal bruto regular** (folha anonimizada, sem nomes) com filtros por **vínculo (docente/TA), campus, unidade, carreira, jornada, tempo de USP e sexo (est. IBGE)**, além de cruzamentos estruturais oficiais de **cor de pele e idade** |
 | **Vencimentos** | Tabela salarial do DRH (grau/faixa × letra, classes B/T/S) com evolução **nominal e real** contra **IPCA, IGP-M e INPC** (2011–2026) |
 | **Movimento** | Saldo líquido anual do quadro técnico-administrativo por campus/unidade — quem ganhou e quem perdeu servidores, e em que ano |
 | **Correlações** | Matriz de correlação entre indicadores de categorias diferentes, com dispersão, reta de regressão e p-valor |
