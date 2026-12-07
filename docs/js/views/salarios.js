@@ -23,6 +23,22 @@ const moneyM = (v) =>
     ? '–'
     : `R$ ${(v / 1e6).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} M`;
 
+const CARREIRA_LABEL = [
+  'Prof. Titular',
+  'Prof. Doutor / Associado',
+  'Outros Docentes',
+  'Superior (Analista / Especialista)',
+  'Técnico (Nível Médio)',
+  'Básico (Fundamental)',
+  'Outros TA / Ex-FAENQUIL',
+];
+
+const TA_LEVELS = [
+  { idx: 3, short: 'Superior', label: 'Superior (Analista / Especialista)', color: 'var(--brand)' },
+  { idx: 4, short: 'Técnico (Médio)', label: 'Técnico (Nível Médio)', color: 'var(--c2)' },
+  { idx: 5, short: 'Básico', label: 'Básico (Fundamental)', color: 'var(--c3)' },
+];
+
 const TEMPO_FAIXAS = [
   { key: '0-5', label: '00 – 05 anos', min: 0, max: 5 },
   { key: '6-10', label: '06 – 10 anos', min: 6, max: 10 },
@@ -126,7 +142,7 @@ export async function render(el) {
   const { dict, rows: allRows, refLabel, demoRef, meta } = data;
   const campuses = dict.campuses; // [{name, key}]
   const units = dict.units; // [{sigla, name, campus, key}]
-  const carreiras = dict.carreiras;
+  const carreiras = dict.carreiras.map((c, i) => CARREIRA_LABEL[i] || c);
   const jornadas = dict.jornadas;
 
   // Sincroniza filtro inicial com o recorte global da barra superior (se houver)
@@ -186,6 +202,15 @@ export async function render(el) {
           ], st.vinc)}
         </div>
         <div class="field">
+          <label>Nível Técnico-Adm. (TA)</label>
+          ${seg('taLevel', [
+            { v: 'all', label: 'Todos' },
+            { v: '3', label: 'Superior' },
+            { v: '4', label: 'Técnico (Médio)' },
+            { v: '5', label: 'Básico' },
+          ], 'all')}
+        </div>
+        <div class="field">
           <label>Métrica nos gráficos</label>
           ${seg('metric', [
             { v: 'median', label: 'Mediana (P50)' },
@@ -216,10 +241,7 @@ export async function render(el) {
         </div>
         <div class="field">
           <label for="fCarreira">Carreira / Classe</label>
-          <select id="fCarreira">
-            <option value="all">Todas as carreiras</option>
-            ${carreiras.map((c, i) => `<option value="${i}">${esc(c)}</option>`).join('')}
-          </select>
+          <select id="fCarreira"></select>
         </div>
         <div class="field">
           <label for="fJornada">Jornada</label>
@@ -294,8 +316,27 @@ export async function render(el) {
     fUnit.value = st.unit;
   }
 
+  function populateCarreiras() {
+    const docOpts = [0, 1, 2].map((i) => `<option value="${i}">${esc(carreiras[i])}</option>`).join('');
+    const taOpts = [3, 4, 5, 6].map((i) => `<option value="${i}">${esc(carreiras[i])}</option>`).join('');
+    if (st.vinc === '0') {
+      fCarreira.innerHTML = `<option value="all">Todas as classes docentes</option>${docOpts}`;
+      if (st.carreira !== 'all' && Number(st.carreira) >= 3) st.carreira = 'all';
+    } else if (st.vinc === '1') {
+      fCarreira.innerHTML = `<option value="all">Todos os níveis TA</option>${taOpts}`;
+      if (st.carreira !== 'all' && Number(st.carreira) <= 2) st.carreira = 'all';
+    } else {
+      fCarreira.innerHTML =
+        `<option value="all">Todas as carreiras</option>` +
+        `<optgroup label="Servidores Técnico-Administrativos (TA)">${taOpts}</optgroup>` +
+        `<optgroup label="Docentes">${docOpts}</optgroup>`;
+    }
+    fCarreira.value = st.carreira;
+  }
+
   fCampus.value = st.campus;
   populateUnits();
+  populateCarreiras();
 
   function popMatches(r) {
     if (store.population === 'ativo') return r[0] === 0;
@@ -332,6 +373,7 @@ export async function render(el) {
 
   const pickVal = (s) => (st.metric === 'mean' ? s.mean : s.median);
   const metricLabel = () => (st.metric === 'mean' ? 'Média' : 'Mediana (P50)');
+  const metricShort = () => (st.metric === 'mean' ? 'Média' : 'Mediana');
 
   function renderChips(nFiltered, nPopTotal) {
     const chips = [];
@@ -379,15 +421,19 @@ export async function render(el) {
   function syncControls() {
     fCampus.value = st.campus;
     populateUnits();
-    fCarreira.value = st.carreira;
+    populateCarreiras();
     fJornada.value = st.jornada;
     fTempo.value = st.tempo;
     fFuncEst.value = st.funcEst;
+    const taLvl = ['3', '4', '5'].includes(st.carreira) ? st.carreira : 'all';
     for (const segName of ['vinc', 'metric', 'sexo', 'tab']) {
       el.querySelectorAll(`[data-seg="${segName}"] button`).forEach((b) => {
         b.setAttribute('aria-pressed', String(b.dataset.v === st[segName]));
       });
     }
+    el.querySelectorAll('[data-seg="taLevel"] button').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.v === taLvl));
+    });
   }
 
   function renderKpis(s, nPopTotal) {
@@ -430,6 +476,22 @@ export async function render(el) {
     const sTa = summarize(taRows);
     const sAll = summarize(filtered);
 
+    // Base TA para comparar Superior vs Técnico (Médio) vs Básico sempre lado a lado
+    const taCompBase = filterRows({ carreira: true }).filter((r) => r[1] === 1);
+    const taTierRows = [
+      ...TA_LEVELS.map((lv) => ({ ...lv, s: summarize(taCompBase.filter((r) => r[4] === lv.idx)) })),
+      { idx: 6, short: 'Outros / Ex-FAENQUIL', label: carreiras[6], color: 'var(--muted)', s: summarize(taCompBase.filter((r) => r[4] === 6)) },
+    ].filter((x) => x.s.n > 0);
+    const taTotalN = taCompBase.length || 1;
+    const sBas = taTierRows.find((x) => x.idx === 5)?.s;
+    const sSup = taTierRows.find((x) => x.idx === 3)?.s;
+    const sTec = taTierRows.find((x) => x.idx === 4)?.s;
+
+    const taRatioTxt =
+      sSup?.n && sTec?.n && sBas?.n
+        ? `Na ${metricLabel().toLowerCase()}: <b>Superior</b> ganha <b>${(pickVal(sSup) / pickVal(sBas)).toFixed(2).replace('.', ',')}×</b> o Básico e <b>${(pickVal(sSup) / pickVal(sTec)).toFixed(2).replace('.', ',')}×</b> o Técnico (Médio); clique em uma linha para filtrar.`
+        : 'Comparação direta dos níveis da carreira técnico-administrativa (clique para filtrar).';
+
     // Histogram
     const histCounts = HIST_BINS.map((b) => filtered.filter((r) => r[8] >= b.min && r[8] < b.max).length);
 
@@ -450,7 +512,70 @@ export async function render(el) {
         ? `Docentes recebem <b>${(pickVal(sDoc) / pickVal(sTa)).toFixed(2).replace('.', ',')}×</b> o valor de Servidores TA na ${metricLabel().toLowerCase()} (${fmtGap(pickVal(sDoc), pickVal(sTa))}).`
         : 'Selecione "Todos" em Vínculo para comparar Docentes vs Servidores TA lado a lado.';
 
-    salBody.innerHTML = `
+    const taLevelsCardHtml = (isPrimary) => `
+      <section class="card"${isPrimary ? '' : ' style="margin-bottom:16px"'}>
+        <div class="card-head">
+          <div>
+            <h3>Servidores TA · Superior vs Técnico (Médio) vs Básico</h3>
+            <p>${taRatioTxt}</p>
+          </div>
+        </div>
+        <div id="gTaTierBars" style="margin-bottom:14px"></div>
+        <div class="table-wrap" style="max-height:none">
+          <table class="data" id="gTaTierTbl">
+            <thead><tr><th>Nível TA</th><th>N</th><th>% dos TAs</th><th>Média</th><th>Mediana</th><th>P25</th><th>P75</th><th>vs Básico</th></tr></thead>
+            <tbody>
+              ${taTierRows
+                .map((x) => {
+                  const active = st.carreira === String(x.idx);
+                  const ratioB = sBas?.n && x.idx !== 5 ? `${(pickVal(x.s) / pickVal(sBas)).toFixed(2).replace('.', ',')}×` : x.idx === 5 ? '<span class="dim">Ref.</span>' : '–';
+                  return `<tr data-car="${x.idx}" style="cursor:pointer;${active ? 'background:var(--brand-soft);font-weight:620' : ''}">
+                    <td><span class="row-label"><span class="swatch" style="background:${x.color}"></span><b>${esc(x.short)}</b></span></td>
+                    <td class="num">${fmtInt(x.s.n)}</td>
+                    <td class="num">${fmtPct((x.s.n / taTotalN) * 100)}</td>
+                    <td class="num">${money0(x.s.mean)}</td>
+                    <td class="num"><b>${money0(x.s.median)}</b></td>
+                    <td class="num dim">${money0(x.s.p25)}</td>
+                    <td class="num dim">${money0(x.s.p75)}</td>
+                    <td class="num">${ratioB}</td>
+                  </tr>`;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `;
+
+    const isTaOnly = st.vinc === '1';
+
+    salBody.innerHTML = isTaOnly
+      ? `
+      ${taLevelsCardHtml(false)}
+
+      <div class="grid cols-2">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h3>Distribuição por Faixa Salarial</h3>
+              <p>Quantidade de vínculos por faixa de Salário Mensal bruto regular.</p>
+            </div>
+          </div>
+          <div id="gHistChart"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h3>Por Jornada de Trabalho · ${esc(metricLabel())}</h3>
+              <p>Na jornada 24h de TA predominam Médicos e Cirurgiões-Dentistas (HU/HRAC).</p>
+            </div>
+          </div>
+          <div id="gJorBars"></div>
+        </section>
+      </div>
+    `
+      : `
       <div class="grid cols-2" style="margin-bottom:16px">
         <section class="card">
           <div class="card-head">
@@ -497,6 +622,8 @@ export async function render(el) {
         </section>
       </div>
 
+      ${st.vinc !== '0' && taTierRows.length ? taLevelsCardHtml(false) : ''}
+
       <div class="grid cols-2">
         <section class="card">
           <div class="card-head">
@@ -520,10 +647,53 @@ export async function render(el) {
       </div>
     `;
 
-    const vincItems = [];
-    if (sDoc.n) vincItems.push({ label: `Docentes (${fmtInt(sDoc.n)})`, value: pickVal(sDoc), color: 'var(--brand)' });
-    if (sTa.n) vincItems.push({ label: `Servidores TA (${fmtInt(sTa.n)})`, value: pickVal(sTa), color: 'var(--c2)' });
-    hBars(salBody.querySelector('#gVincBars'), { items: vincItems, fmt: money0 });
+    const vincBarsEl = salBody.querySelector('#gVincBars');
+    if (vincBarsEl) {
+      const vincItems = [];
+      if (sDoc.n) vincItems.push({ label: `Docentes (${fmtInt(sDoc.n)})`, value: pickVal(sDoc), color: 'var(--brand)' });
+      if (sTa.n) vincItems.push({ label: `Servidores TA (${fmtInt(sTa.n)})`, value: pickVal(sTa), color: 'var(--c2)' });
+      hBars(vincBarsEl, { items: vincItems, fmt: money0 });
+    }
+
+    const taTierBarsEl = salBody.querySelector('#gTaTierBars');
+    if (taTierBarsEl) {
+      hBars(taTierBarsEl, {
+        items: taTierRows.map((x) => ({
+          label: `${x.short} (${fmtInt(x.s.n)})`,
+          value: pickVal(x.s),
+          color: x.color,
+        })),
+        fmt: money0,
+      });
+      taTierBarsEl.querySelectorAll('.hbar').forEach((rowEl, i) => {
+        rowEl.style.cursor = 'pointer';
+        rowEl.title = 'Clique para filtrar este nível TA';
+        rowEl.addEventListener('click', () => {
+          const cid = String(taTierRows[i].idx);
+          if (st.vinc === '1' && st.carreira === cid) {
+            st.carreira = 'all';
+          } else {
+            st.vinc = '1';
+            st.carreira = cid;
+          }
+          syncControls();
+          draw();
+        });
+      });
+      salBody.querySelectorAll('#gTaTierTbl tbody tr').forEach((tr) => {
+        tr.addEventListener('click', () => {
+          const cid = tr.dataset.car;
+          if (st.vinc === '1' && st.carreira === cid) {
+            st.carreira = 'all';
+          } else {
+            st.vinc = '1';
+            st.carreira = cid;
+          }
+          syncControls();
+          draw();
+        });
+      });
+    }
 
     barsChart(salBody.querySelector('#gHistChart'), {
       labels: HIST_BINS.map((b) => b.label),
@@ -533,24 +703,28 @@ export async function render(el) {
       colorPos: 'var(--brand)',
     });
 
-    hBars(salBody.querySelector('#gCarBars'), {
-      items: carStats.map((x) => ({
-        label: `${x.name} (${fmtInt(x.s.n)})`,
-        value: pickVal(x.s),
-        color: x.idx <= 2 ? 'var(--brand)' : 'var(--c2)',
-      })),
-      fmt: money0,
-    });
-
-    salBody.querySelectorAll('#gCarBars .hbar').forEach((rowEl, i) => {
-      rowEl.style.cursor = 'pointer';
-      rowEl.title = 'Clique para filtrar esta carreira';
-      rowEl.addEventListener('click', () => {
-        st.carreira = String(carStats[i].idx);
-        syncControls();
-        draw();
+    const carBarsEl = salBody.querySelector('#gCarBars');
+    if (carBarsEl) {
+      hBars(carBarsEl, {
+        items: carStats.map((x) => ({
+          label: `${x.name} (${fmtInt(x.s.n)})`,
+          value: pickVal(x.s),
+          color: x.idx <= 2 ? 'var(--brand)' : x.idx === 3 ? 'var(--brand)' : x.idx === 4 ? 'var(--c2)' : x.idx === 5 ? 'var(--c3)' : 'var(--muted)',
+        })),
+        fmt: money0,
       });
-    });
+
+      carBarsEl.querySelectorAll('.hbar').forEach((rowEl, i) => {
+        rowEl.style.cursor = 'pointer';
+        rowEl.title = 'Clique para filtrar esta carreira';
+        rowEl.addEventListener('click', () => {
+          st.carreira = String(carStats[i].idx);
+          st.vinc = carStats[i].idx <= 2 ? '0' : '1';
+          syncControls();
+          draw();
+        });
+      });
+    }
 
     hBars(salBody.querySelector('#gJorBars'), {
       items: jorStats.map((x) => ({
@@ -574,6 +748,7 @@ export async function render(el) {
 
   /* ------------------------------------------------------------------ TAB 2: CAMPUS E UNIDADES */
   function renderLocal() {
+    const isTaOnly = st.vinc === '1';
     // Para comparar campi lado a lado, mantemos os outros filtros mas ignoramos o filtro de campus/unidade no gráfico de campi
     const campBase = filterRows({ campus: true, unit: true });
     const campStats = campuses
@@ -587,6 +762,9 @@ export async function render(el) {
           all: summarize(sub),
           doc: summarize(doc),
           ta: summarize(ta),
+          sup: summarize(ta.filter((r) => r[4] === 3)),
+          tec: summarize(ta.filter((r) => r[4] === 4)),
+          bas: summarize(ta.filter((r) => r[4] === 5)),
           pctDoc: sub.length ? (doc.length / sub.length) * 100 : 0,
         };
       })
@@ -613,6 +791,9 @@ export async function render(el) {
         all: summarize(sub),
         doc: summarize(doc),
         ta: summarize(ta),
+        sup: summarize(ta.filter((r) => r[4] === 3)),
+        tec: summarize(ta.filter((r) => r[4] === 4)),
+        bas: summarize(ta.filter((r) => r[4] === 5)),
         pctDoc: sub.length ? (doc.length / sub.length) * 100 : 0,
       };
     });
@@ -622,7 +803,7 @@ export async function render(el) {
         <div class="card-head">
           <div>
             <h3>Comparação por Campus · ${esc(metricLabel())}</h3>
-            <p>Clique em qualquer linha do campus para filtrar todo o painel. Em Lorena, egressos da antiga FAENQUIL puxam a mediana TA para baixo.</p>
+            <p>Clique em qualquer linha do campus para filtrar todo o painel. ${isTaOnly ? 'Colunas detalhadas por <b>Superior</b>, <b>Técnico (Médio)</b> e <b>Básico</b>.' : 'Em Lorena, egressos da antiga FAENQUIL puxam a mediana TA para baixo.'}</p>
           </div>
         </div>
         <div id="locCampBars" style="margin-bottom:16px"></div>
@@ -630,7 +811,12 @@ export async function render(el) {
           <table class="data" id="locCampTbl">
             <thead>
               <tr>
-                <th>Campus</th><th>N</th><th>% Doc</th><th>Média Geral</th><th>Mediana Geral</th><th>Média Docentes</th><th>Média TA</th>
+                <th>Campus</th><th>N</th>
+                ${
+                  isTaOnly
+                    ? `<th>Média TA</th><th>Mediana TA</th><th>Superior (${esc(metricShort())})</th><th>Técnico / Médio</th><th>Básico</th>`
+                    : '<th>% Doc</th><th>Média Geral</th><th>Mediana Geral</th><th>Média Docentes</th><th>Média TA</th>'
+                }
               </tr>
             </thead>
             <tbody>
@@ -639,11 +825,19 @@ export async function render(el) {
                   (c) => `<tr data-ci="${c.ci}" style="cursor:pointer;${String(c.ci) === st.campus ? 'background:var(--brand-soft)' : ''}">
                   <td><b>${esc(c.name)}</b></td>
                   <td class="num">${fmtInt(c.all.n)}</td>
-                  <td class="num">${fmtPct(c.pctDoc)}</td>
-                  <td class="num"><b>${money0(c.all.mean)}</b></td>
-                  <td class="num">${money0(c.all.median)}</td>
-                  <td class="num">${c.doc.n ? money0(c.doc.mean) : '–'}</td>
-                  <td class="num">${c.ta.n ? money0(c.ta.mean) : '–'}</td>
+                  ${
+                    isTaOnly
+                      ? `<td class="num"><b>${money0(c.all.mean)}</b></td>
+                         <td class="num">${money0(c.all.median)}</td>
+                         <td class="num">${c.sup.n ? money0(pickVal(c.sup)) : '–'}</td>
+                         <td class="num">${c.tec.n ? money0(pickVal(c.tec)) : '–'}</td>
+                         <td class="num">${c.bas.n ? money0(pickVal(c.bas)) : '–'}</td>`
+                      : `<td class="num">${fmtPct(c.pctDoc)}</td>
+                         <td class="num"><b>${money0(c.all.mean)}</b></td>
+                         <td class="num">${money0(c.all.median)}</td>
+                         <td class="num">${c.doc.n ? money0(c.doc.mean) : '–'}</td>
+                         <td class="num">${c.ta.n ? money0(c.ta.mean) : '–'}</td>`
+                  }
                 </tr>`
                 )
                 .join('')}
@@ -692,7 +886,7 @@ export async function render(el) {
           )
         : unitStats.slice();
 
-      const keyFn = {
+      const keyFns = {
         sigla: (u) => u.sigla,
         n: (u) => u.all.n,
         pctDoc: (u) => u.pctDoc,
@@ -700,7 +894,11 @@ export async function render(el) {
         median: (u) => u.all.median,
         doc: (u) => (u.doc.n ? u.doc.mean : -1),
         ta: (u) => (u.ta.n ? u.ta.mean : -1),
-      }[st.unitSort];
+        sup: (u) => (u.sup.n ? pickVal(u.sup) : -1),
+        tec: (u) => (u.tec.n ? pickVal(u.tec) : -1),
+        bas: (u) => (u.bas.n ? pickVal(u.bas) : -1),
+      };
+      const keyFn = keyFns[st.unitSort] || keyFns.mean;
 
       list.sort((a, b) => {
         const va = keyFn(a);
@@ -726,11 +924,11 @@ export async function render(el) {
             ${th('sigla', 'Unidade')}
             <th>Campus</th>
             ${th('n', 'N')}
-            ${th('pctDoc', '% Doc')}
-            ${th('mean', 'Média Geral')}
-            ${th('median', 'Mediana Geral')}
-            ${th('doc', 'Média Docentes')}
-            ${th('ta', 'Média TA')}
+            ${
+              isTaOnly
+                ? `${th('mean', 'Média TA')}${th('median', 'Mediana TA')}${th('sup', 'Superior')}${th('tec', 'Técnico / Médio')}${th('bas', 'Básico')}`
+                : `${th('pctDoc', '% Doc')}${th('mean', 'Média Geral')}${th('median', 'Mediana Geral')}${th('doc', 'Média Docentes')}${th('ta', 'Média TA')}`
+            }
           </tr>
         </thead>
         <tbody>
@@ -740,11 +938,19 @@ export async function render(el) {
               <td title="${esc(u.name)}"><b>${esc(u.sigla)}</b> <span class="dim" style="font-size:.74rem">· ${esc(u.name)}</span></td>
               <td class="dim">${esc(u.campus)}</td>
               <td class="num">${fmtInt(u.all.n)}</td>
-              <td class="num">${fmtPct(u.pctDoc)}</td>
-              <td class="num"><b>${money0(u.all.mean)}</b></td>
-              <td class="num">${money0(u.all.median)}</td>
-              <td class="num">${u.doc.n ? money0(u.doc.mean) : '–'}</td>
-              <td class="num">${u.ta.n ? money0(u.ta.mean) : '–'}</td>
+              ${
+                isTaOnly
+                  ? `<td class="num"><b>${money0(u.all.mean)}</b></td>
+                     <td class="num">${money0(u.all.median)}</td>
+                     <td class="num">${u.sup.n ? money0(pickVal(u.sup)) : '–'}</td>
+                     <td class="num">${u.tec.n ? money0(pickVal(u.tec)) : '–'}</td>
+                     <td class="num">${u.bas.n ? money0(pickVal(u.bas)) : '–'}</td>`
+                  : `<td class="num">${fmtPct(u.pctDoc)}</td>
+                     <td class="num"><b>${money0(u.all.mean)}</b></td>
+                     <td class="num">${money0(u.all.median)}</td>
+                     <td class="num">${u.doc.n ? money0(u.doc.mean) : '–'}</td>
+                     <td class="num">${u.ta.n ? money0(u.ta.mean) : '–'}</td>`
+              }
             </tr>`
             )
             .join('')}
@@ -790,8 +996,10 @@ export async function render(el) {
 
   /* ------------------------------------------------------------------ TAB 3: TEMPO DE SERVIÇO */
   function renderTempo() {
+    const isTaOnly = st.vinc === '1';
     // Tempo USP só existe para Ativos (aposentados têm tempo = 0 no sistema da USP)
-    const base = filterRows({ tempo: true, pop: true }).filter((r) => r[0] === 0);
+    // Quando em modo Servidores TA, ignoramos o filtro de carreira nas séries comparativas para mostrar Superior vs Médio vs Básico lado a lado
+    const base = filterRows({ tempo: true, pop: true, carreira: isTaOnly }).filter((r) => r[0] === 0);
     const lorenaIdx = campuses.findIndex((c) => c.name === 'Lorena');
     const effBase = st.tempoExclLorena && lorenaIdx >= 0 ? base.filter((r) => r[2] !== lorenaIdx) : base;
 
@@ -804,6 +1012,9 @@ export async function render(el) {
         all: summarize(sub),
         doc: summarize(doc),
         ta: summarize(ta),
+        sup: summarize(ta.filter((r) => r[4] === 3)),
+        tec: summarize(ta.filter((r) => r[4] === 4)),
+        bas: summarize(ta.filter((r) => r[4] === 5)),
       };
     });
 
@@ -811,10 +1022,14 @@ export async function render(el) {
     const zoomYears = [];
     for (let y = 15; y <= 25; y++) {
       const sub = effBase.filter((r) => r[6] === y);
+      const ta = sub.filter((r) => r[1] === 1);
       zoomYears.push({
         yr: `${y}a`,
         doc: summarize(sub.filter((r) => r[1] === 0)),
-        ta: summarize(sub.filter((r) => r[1] === 1)),
+        ta: summarize(ta),
+        sup: summarize(ta.filter((r) => r[4] === 3)),
+        tec: summarize(ta.filter((r) => r[4] === 4)),
+        bas: summarize(ta.filter((r) => r[4] === 5)),
       });
     }
 
@@ -826,13 +1041,19 @@ export async function render(el) {
           <div class="card-head">
             <div>
               <h3>Evolução por Faixa de Tempo USP · ${esc(metricLabel())}</h3>
-              <p>Progressão de Docentes vs Servidores TA ativos (quinquênios + carreira).</p>
+              <p>${isTaOnly ? 'Progressão separada por <b>Superior</b>, <b>Técnico (Médio)</b> e <b>Básico</b>.' : 'Progressão de Docentes vs Servidores TA ativos (quinquênios + carreira).'}</p>
             </div>
           </div>
           <div id="tFaixaChart"></div>
           <div class="legend" style="margin-top:8px">
-            <span class="item"><span class="swatch" style="background:var(--brand)"></span>Docentes Ativos</span>
-            <span class="item"><span class="swatch" style="background:var(--c2)"></span>Servidores TA Ativos</span>
+            ${
+              isTaOnly
+                ? `<span class="item"><span class="swatch" style="background:var(--brand)"></span>Superior</span>
+                   <span class="item"><span class="swatch" style="background:var(--c2)"></span>Técnico (Médio)</span>
+                   <span class="item"><span class="swatch" style="background:var(--c3)"></span>Básico</span>`
+                : `<span class="item"><span class="swatch" style="background:var(--brand)"></span>Docentes Ativos</span>
+                   <span class="item"><span class="swatch" style="background:var(--c2)"></span>Servidores TA Ativos</span>`
+            }
           </div>
         </section>
 
@@ -862,7 +1083,11 @@ export async function render(el) {
           <table class="data">
             <thead>
               <tr>
-                <th>Faixa de Tempo USP</th><th>Ativos (N)</th><th>Média Geral</th><th>Docentes (N)</th><th>Média Doc</th><th>Mediana Doc</th><th>TA (N)</th><th>Média TA</th><th>Mediana TA</th>
+                ${
+                  isTaOnly
+                    ? `<th>Faixa de Tempo USP</th><th>TA (N)</th><th>${esc(metricShort())} Geral TA</th><th>Superior (N)</th><th>Superior (${esc(metricShort())})</th><th>Técnico/Médio (N)</th><th>Técnico/Médio</th><th>Básico (N)</th><th>Básico</th>`
+                    : '<th>Faixa de Tempo USP</th><th>Ativos (N)</th><th>Média Geral</th><th>Docentes (N)</th><th>Média Doc</th><th>Mediana Doc</th><th>TA (N)</th><th>Média TA</th><th>Mediana TA</th>'
+                }
               </tr>
             </thead>
             <tbody>
@@ -870,14 +1095,25 @@ export async function render(el) {
                 .map(
                   (b) => `<tr data-tf="${b.key}" style="cursor:pointer;${st.tempo === b.key ? 'background:var(--brand-soft)' : ''}">
                   <td><b>${esc(b.label)}</b></td>
-                  <td class="num">${fmtInt(b.all.n)}</td>
-                  <td class="num">${b.all.n ? money0(b.all.mean) : '–'}</td>
-                  <td class="num">${fmtInt(b.doc.n)}</td>
-                  <td class="num">${b.doc.n ? money0(b.doc.mean) : '–'}</td>
-                  <td class="num">${b.doc.n ? money0(b.doc.median) : '–'}</td>
-                  <td class="num">${fmtInt(b.ta.n)}</td>
-                  <td class="num">${b.ta.n ? money0(b.ta.mean) : '–'}</td>
-                  <td class="num">${b.ta.n ? money0(b.ta.median) : '–'}</td>
+                  ${
+                    isTaOnly
+                      ? `<td class="num">${fmtInt(b.ta.n)}</td>
+                         <td class="num"><b>${b.ta.n ? money0(pickVal(b.ta)) : '–'}</b></td>
+                         <td class="num dim">${fmtInt(b.sup.n)}</td>
+                         <td class="num">${b.sup.n ? money0(pickVal(b.sup)) : '–'}</td>
+                         <td class="num dim">${fmtInt(b.tec.n)}</td>
+                         <td class="num">${b.tec.n ? money0(pickVal(b.tec)) : '–'}</td>
+                         <td class="num dim">${fmtInt(b.bas.n)}</td>
+                         <td class="num">${b.bas.n ? money0(pickVal(b.bas)) : '–'}</td>`
+                      : `<td class="num">${fmtInt(b.all.n)}</td>
+                         <td class="num">${b.all.n ? money0(b.all.mean) : '–'}</td>
+                         <td class="num">${fmtInt(b.doc.n)}</td>
+                         <td class="num">${b.doc.n ? money0(b.doc.mean) : '–'}</td>
+                         <td class="num">${b.doc.n ? money0(b.doc.median) : '–'}</td>
+                         <td class="num">${fmtInt(b.ta.n)}</td>
+                         <td class="num">${b.ta.n ? money0(b.ta.mean) : '–'}</td>
+                         <td class="num">${b.ta.n ? money0(b.ta.median) : '–'}</td>`
+                  }
                 </tr>`
                 )
                 .join('')}
@@ -889,10 +1125,16 @@ export async function render(el) {
 
     lineChart(salBody.querySelector('#tFaixaChart'), {
       labels: bucketStats.map((b) => b.label.replace(' anos', '')),
-      series: [
-        { name: 'Docentes', color: 'var(--brand)', values: bucketStats.map((b) => (b.doc.n ? pickVal(b.doc) : NaN)) },
-        { name: 'Servidores TA', color: 'var(--c2)', values: bucketStats.map((b) => (b.ta.n ? pickVal(b.ta) : NaN)) },
-      ],
+      series: isTaOnly
+        ? [
+            { name: 'Superior', color: 'var(--brand)', values: bucketStats.map((b) => (b.sup.n ? pickVal(b.sup) : NaN)) },
+            { name: 'Técnico (Médio)', color: 'var(--c2)', values: bucketStats.map((b) => (b.tec.n ? pickVal(b.tec) : NaN)) },
+            { name: 'Básico', color: 'var(--c3)', values: bucketStats.map((b) => (b.bas.n ? pickVal(b.bas) : NaN)) },
+          ]
+        : [
+            { name: 'Docentes', color: 'var(--brand)', values: bucketStats.map((b) => (b.doc.n ? pickVal(b.doc) : NaN)) },
+            { name: 'Servidores TA', color: 'var(--c2)', values: bucketStats.map((b) => (b.ta.n ? pickVal(b.ta) : NaN)) },
+          ],
       height: 250,
       fmt: money0,
       yMin: 0,
@@ -900,10 +1142,16 @@ export async function render(el) {
 
     lineChart(salBody.querySelector('#tZoomChart'), {
       labels: zoomYears.map((z) => z.yr),
-      series: [
-        { name: 'Docentes', color: 'var(--brand)', values: zoomYears.map((z) => (z.doc.n >= 3 ? pickVal(z.doc) : NaN)) },
-        { name: 'Servidores TA', color: 'var(--c2)', values: zoomYears.map((z) => (z.ta.n >= 3 ? pickVal(z.ta) : NaN)) },
-      ],
+      series: isTaOnly
+        ? [
+            { name: 'Superior', color: 'var(--brand)', values: zoomYears.map((z) => (z.sup.n >= 3 ? pickVal(z.sup) : NaN)) },
+            { name: 'Técnico (Médio)', color: 'var(--c2)', values: zoomYears.map((z) => (z.tec.n >= 3 ? pickVal(z.tec) : NaN)) },
+            { name: 'Básico', color: 'var(--c3)', values: zoomYears.map((z) => (z.bas.n >= 3 ? pickVal(z.bas) : NaN)) },
+          ]
+        : [
+            { name: 'Docentes', color: 'var(--brand)', values: zoomYears.map((z) => (z.doc.n >= 3 ? pickVal(z.doc) : NaN)) },
+            { name: 'Servidores TA', color: 'var(--c2)', values: zoomYears.map((z) => (z.ta.n >= 3 ? pickVal(z.ta) : NaN)) },
+          ],
       height: 250,
       fmt: money0,
       yMin: 0,
@@ -1274,6 +1522,25 @@ export async function render(el) {
 
   /* ------------------------------------------------------------------ EVENT BINDINGS */
   bindSegs(el, (k, v) => {
+    if (k === 'taLevel') {
+      if (v === 'all') {
+        if (['3', '4', '5'].includes(st.carreira)) st.carreira = 'all';
+      } else {
+        st.vinc = '1';
+        st.carreira = v;
+      }
+      syncControls();
+      draw();
+      return;
+    }
+    if (k === 'vinc') {
+      st.vinc = v;
+      if (v === '0' && st.carreira !== 'all' && Number(st.carreira) >= 3) st.carreira = 'all';
+      if (v === '1' && st.carreira !== 'all' && Number(st.carreira) <= 2) st.carreira = 'all';
+      syncControls();
+      draw();
+      return;
+    }
     st[k] = v;
     draw();
   });
@@ -1289,6 +1556,10 @@ export async function render(el) {
   });
   fCarreira.addEventListener('change', () => {
     st.carreira = fCarreira.value;
+    if (st.carreira !== 'all') {
+      st.vinc = Number(st.carreira) <= 2 ? '0' : '1';
+    }
+    syncControls();
     draw();
   });
   fJornada.addEventListener('change', () => {
